@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#6366f1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="記帳本">
+<title>記帳本</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+/* ── Reset & Variables ─────────────────────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --primary:#6366f1;--primary-light:#eef2ff;
+  --income:#10b981;--income-light:#d1fae5;
+  --expense:#ef4444;--expense-light:#fee2e2;
+  --bg:#f1f5f9;--card:#fff;--text:#1e293b;--muted:#64748b;
+  --border:#e2e8f0;--radius:12px;--sw:220px;
+  --nav-h:64px;
+  --sab:env(safe-area-inset-bottom,0px);
+  --sat:env(safe-area-inset-top,0px);
+}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  background:var(--bg);color:var(--text);min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* ── Layout ────────────────────────────────────────────────────────────────── */
+#app{display:flex;min-height:100vh}
+#main{margin-left:var(--sw);flex:1;padding:28px;min-height:100vh}
+.page{display:none}
+.page.active{display:block}
+
+/* ── Desktop Sidebar ───────────────────────────────────────────────────────── */
+#sidebar{
+  width:var(--sw);background:var(--card);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;z-index:100;
+}
+.logo{
+  padding:22px 20px;font-size:18px;font-weight:800;color:var(--primary);
+  border-bottom:1px solid var(--border);letter-spacing:-0.3px;
+}
+.nav-items{padding:10px 0;flex:1}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:12px 20px;cursor:pointer;
+  color:var(--muted);font-size:14px;font-weight:500;transition:all .15s;
+  text-decoration:none;border-left:3px solid transparent;
+}
+.nav-item:hover{background:var(--bg);color:var(--text)}
+.nav-item.active{background:var(--primary-light);color:var(--primary);border-left-color:var(--primary)}
+.nav-item .icon{font-size:18px;width:24px;text-align:center}
+
+/* ── Page header ───────────────────────────────────────────────────────────── */
+.ph{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.pt{font-size:22px;font-weight:700}
+
+/* ── Card ──────────────────────────────────────────────────────────────────── */
+.card{background:var(--card);border-radius:var(--radius);padding:22px;border:1px solid var(--border)}
+
+/* ── Summary grid ──────────────────────────────────────────────────────────── */
+.sum-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.sc{background:var(--card);border-radius:var(--radius);padding:18px 16px;border:1px solid var(--border)}
+.sc-label{font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.sc-amount{font-size:24px;font-weight:800;letter-spacing:-0.5px}
+.sc.income .sc-amount{color:var(--income)}
+.sc.expense .sc-amount{color:var(--expense)}
+.sc.balance .sc-amount{color:var(--primary)}
+
+/* ── Charts ────────────────────────────────────────────────────────────────── */
+.chart-grid{display:grid;grid-template-columns:1fr 1.5fr;gap:14px;margin-bottom:18px}
+.cc{background:var(--card);border-radius:var(--radius);padding:18px;border:1px solid var(--border)}
+.ct{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.6px}
+
+/* ── Month selector ────────────────────────────────────────────────────────── */
+.ms{display:flex;align-items:center;gap:6px}
+.ms-btn{
+  background:var(--card);border:1.5px solid var(--border);border-radius:8px;
+  padding:8px 14px;cursor:pointer;color:var(--text);font-size:14px;
+  transition:background .15s;min-width:40px;min-height:40px;
+  display:flex;align-items:center;justify-content:center;
+}
+.ms-btn:hover{background:var(--bg)}
+.ms-btn:active{transform:scale(.94)}
+.ml{font-size:15px;font-weight:600;min-width:96px;text-align:center}
+
+/* ── Type toggle ───────────────────────────────────────────────────────────── */
+.type-toggle{display:flex;border:1.5px solid var(--border);border-radius:10px;overflow:hidden;height:52px}
+.type-btn{
+  flex:1;border:none;cursor:pointer;font-size:15px;font-weight:700;
+  background:var(--card);color:var(--muted);transition:all .2s;font-family:inherit;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.type-btn:active{opacity:.8}
+.type-btn.ae{background:var(--expense-light);color:var(--expense)}
+.type-btn.ai{background:var(--income-light);color:var(--income)}
+
+/* ── Amount input ──────────────────────────────────────────────────────────── */
+.amt-wrap{
+  background:var(--bg);border-radius:10px;border:2px solid var(--border);
+  display:flex;align-items:center;padding:12px 16px;gap:8px;transition:border-color .15s;
+}
+.amt-wrap:focus-within{border-color:var(--primary)}
+.amt-prefix{font-size:22px;font-weight:700;color:var(--muted)}
+.amt-input{
+  flex:1;border:none;background:transparent;font-size:28px;font-weight:800;
+  color:var(--text);outline:none;font-family:inherit;min-width:0;
+}
+.amt-input::placeholder{color:#cbd5e1}
+
+/* ── Category grid ─────────────────────────────────────────────────────────── */
+.cat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cat-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:10px 6px;border:1.5px solid var(--border);border-radius:10px;
+  background:var(--card);cursor:pointer;transition:all .15s;gap:4px;
+  min-height:62px;font-family:inherit;color:var(--text);
+}
+.cat-btn:active{transform:scale(.93)}
+.cat-btn .ci{font-size:22px;line-height:1}
+.cat-btn .cn{font-size:11px;font-weight:600;color:var(--muted)}
+.cat-btn.sel{border-color:var(--primary);background:var(--primary-light)}
+.cat-btn.sel .cn{color:var(--primary)}
+.cat-btn.sel-exp{border-color:var(--expense);background:var(--expense-light)}
+.cat-btn.sel-exp .cn{color:var(--expense)}
+.cat-btn.sel-inc{border-color:var(--income);background:var(--income-light)}
+.cat-btn.sel-inc .cn{color:var(--income)}
+
+/* ── General form inputs ───────────────────────────────────────────────────── */
+.fl{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:7px;display:block;text-transform:uppercase;letter-spacing:.5px}
+.fi,.fs{
+  padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;
+  font-size:15px;color:var(--text);background:var(--card);outline:none;
+  transition:border-color .15s;font-family:inherit;width:100%;
+  min-height:48px;
+}
+.fi:focus,.fs:focus{border-color:var(--primary)}
+.form-row{margin-bottom:16px}
+.form-grid{display:grid;gap:0;max-width:500px}
+
+/* ── Buttons ───────────────────────────────────────────────────────────────── */
+.btn{
+  padding:13px 22px;border:none;border-radius:10px;cursor:pointer;
+  font-size:15px;font-weight:700;transition:all .15s;font-family:inherit;
+  min-height:50px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.btn:active{transform:scale(.96)}
+.btn-p{background:var(--primary);color:#fff;box-shadow:0 2px 8px rgba(99,102,241,.3)}
+.btn-g{background:var(--bg);border:1.5px solid var(--border);color:var(--text)}
+.btn-full{width:100%}
+.btn-d{
+  background:var(--expense-light);color:var(--expense);
+  padding:7px 13px;font-size:12px;border-radius:8px;border:none;
+  cursor:pointer;font-family:inherit;font-weight:600;min-height:36px;
+  white-space:nowrap;transition:all .15s;
+}
+.btn-d:active{transform:scale(.93)}
+
+/* ── Filter chips ──────────────────────────────────────────────────────────── */
+.filter-section{margin-bottom:16px}
+.filter-label{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:7px;text-transform:uppercase;letter-spacing:.5px}
+.chips{
+  display:flex;gap:7px;overflow-x:auto;padding-bottom:3px;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;
+}
+.chips::-webkit-scrollbar{display:none}
+.chip{
+  display:inline-flex;align-items:center;padding:7px 14px;border-radius:20px;
+  border:1.5px solid var(--border);background:var(--card);font-size:13px;
+  font-weight:600;cursor:pointer;white-space:nowrap;color:var(--muted);
+  transition:all .15s;font-family:inherit;min-height:36px;
+}
+.chip:active{transform:scale(.93)}
+.chip.active{border-color:var(--primary);background:var(--primary-light);color:var(--primary)}
+.chip.inc.active{border-color:var(--income);background:var(--income-light);color:var(--income)}
+.chip.exp.active{border-color:var(--expense);background:var(--expense-light);color:var(--expense)}
+
+/* ── Filter row (history month + category) ─────────────────────────────────── */
+.filter-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.filter-row .fi,.filter-row .fs{min-height:40px;padding:8px 12px;font-size:13px}
+
+/* ── Transaction list ──────────────────────────────────────────────────────── */
+.tl{display:flex;flex-direction:column;background:var(--card);border-radius:var(--radius);border:1px solid var(--border);overflow:hidden}
+.ti{
+  display:flex;align-items:center;padding:13px 14px;gap:11px;
+  border-bottom:1px solid var(--border);transition:background .1s;
+  min-height:60px;
+}
+.ti:last-child{border-bottom:none}
+.ti:active{background:#f8fafc}
+.ticon{font-size:22px;width:34px;text-align:center;flex-shrink:0}
+.tinfo{flex:1;min-width:0}
+.tcat{font-size:14px;font-weight:700}
+.tmeta{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tamt{font-size:16px;font-weight:800;margin-right:8px;white-space:nowrap;letter-spacing:-0.3px}
+.tamt.income{color:var(--income)}
+.tamt.expense{color:var(--expense)}
+
+/* ── Recent list (dashboard) ───────────────────────────────────────────────── */
+.rl{background:var(--card);border-radius:var(--radius);border:1px solid var(--border);overflow:hidden}
+.rl-header{
+  padding:13px 16px;border-bottom:1px solid var(--border);
+  font-size:12px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.6px;
+  display:flex;align-items:center;justify-content:space-between;
+}
+.rl-header a{font-size:12px;color:var(--primary);font-weight:600;text-decoration:none}
+
+/* ── FAB ───────────────────────────────────────────────────────────────────── */
+.fab{
+  position:fixed;
+  bottom:calc(var(--nav-h) + var(--sab) + 16px);
+  right:20px;
+  width:56px;height:56px;border-radius:50%;
+  background:var(--primary);color:#fff;border:none;
+  font-size:28px;cursor:pointer;
+  box-shadow:0 4px 16px rgba(99,102,241,.45);
+  display:none;align-items:center;justify-content:center;z-index:89;
+  transition:transform .15s,box-shadow .15s;
+  font-family:inherit;line-height:1;
+}
+.fab:active{transform:scale(.9);box-shadow:0 2px 8px rgba(99,102,241,.3)}
+
+/* ── Banner ────────────────────────────────────────────────────────────────── */
+.banner{
+  background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;
+  padding:13px 16px;margin-bottom:18px;font-size:13px;color:#92400e;
+  display:flex;align-items:center;gap:8px;line-height:1.4;
+}
+
+/* ── Settings ──────────────────────────────────────────────────────────────── */
+.sf{max-width:500px}
+.hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+
+/* ── Empty state ───────────────────────────────────────────────────────────── */
+.empty{text-align:center;padding:44px 20px;color:var(--muted)}
+.empty .ei{font-size:44px;margin-bottom:10px}
+.empty p{font-size:14px;line-height:1.6}
+
+/* ── Toast ─────────────────────────────────────────────────────────────────── */
+.toast{
+  position:fixed;bottom:24px;right:24px;
+  padding:12px 20px;border-radius:10px;color:#fff;
+  font-size:14px;font-weight:600;z-index:9999;
+  animation:si .25s ease;box-shadow:0 4px 14px rgba(0,0,0,.18);
+  max-width:300px;
+}
+.toast.success{background:var(--income)}
+.toast.error{background:var(--expense)}
+@keyframes si{from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   MOBILE  ≤ 768 px
+   ════════════════════════════════════════════════════════════════════════════ */
+@media(max-width:768px){
+
+  /* Bottom nav */
+  #sidebar{
+    width:100%;height:calc(var(--nav-h) + var(--sab));
+    top:auto;bottom:0;flex-direction:row;
+    border-right:none;border-top:1px solid var(--border);
+    padding-bottom:var(--sab);
+  }
+  .logo{display:none}
+  .nav-items{display:flex;flex-direction:row;padding:0;flex:1}
+  .nav-item{
+    flex-direction:column;gap:3px;padding:6px 4px;flex:1;
+    justify-content:center;font-size:10px;
+    border-left:none;border-top:3px solid transparent;
+    min-height:var(--nav-h);
+  }
+  .nav-item.active{border-top-color:var(--primary);border-left-color:transparent;background:var(--primary-light)}
+  .nav-item .icon{font-size:22px;width:auto}
+
+  /* Main content */
+  #main{
+    margin-left:0;
+    padding:16px 14px;
+    padding-bottom:calc(var(--nav-h) + var(--sab) + 80px);
+    padding-top:calc(16px + var(--sat));
+  }
+
+  /* Show FAB */
+  .fab{display:flex}
+
+  /* Page header */
+  .ph{flex-direction:row;align-items:center;margin-bottom:16px}
+  .pt{font-size:19px}
+
+  /* Summary cards: 2 col + 1 full */
+  .sum-grid{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .sc:last-child{grid-column:1/-1}
+  .sc{padding:14px 13px}
+  .sc-amount{font-size:22px}
+
+  /* Charts: stacked */
+  .chart-grid{grid-template-columns:1fr;gap:12px;margin-bottom:14px}
+
+  /* Category grid: 3 col (already default) */
+  .cat-grid{gap:8px}
+  .cat-btn{min-height:66px}
+  .cat-btn .ci{font-size:24px}
+  .cat-btn .cn{font-size:11px}
+
+  /* Type toggle taller */
+  .type-toggle{height:56px}
+  .type-btn{font-size:16px}
+
+  /* Amount input */
+  .amt-input{font-size:32px}
+
+  /* Filters */
+  .filter-row{flex-direction:column;align-items:stretch}
+  .filter-row .fi,.filter-row .fs{width:100%}
+
+  /* Toast above bottom nav */
+  .toast{
+    bottom:calc(var(--nav-h) + var(--sab) + 12px);
+    right:14px;left:14px;max-width:none;text-align:center;
+  }
+
+  /* Month selector - bigger tap area */
+  .ms-btn{padding:10px 16px;min-width:44px;min-height:44px;font-size:15px}
+  .ml{font-size:15px}
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   DESKTOP  > 768 px
+   ════════════════════════════════════════════════════════════════════════════ */
+@media(min-width:769px){
+  .cat-grid{grid-template-columns:repeat(4,1fr)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ══ Navigation ══════════════════════════════════════════════════════════ -->
+  <nav id="sidebar">
+    <div class="logo">💰 記帳本</div>
+    <div class="nav-items">
+      <a class="nav-item active" data-page="dashboard" onclick="showPage('dashboard');return false" href="#">
+        <span class="icon">📊</span><span>儀表板</span>
+      </a>
+      <a class="nav-item" data-page="add" onclick="showPage('add');return false" href="#">
+        <span class="icon">➕</span><span>新增</span>
+      </a>
+      <a class="nav-item" data-page="history" onclick="showPage('history');return false" href="#">
+        <span class="icon">📋</span><span>記錄</span>
+      </a>
+      <a class="nav-item" data-page="settings" onclick="showPage('settings');return false" href="#">
+        <span class="icon">⚙️</span><span>設定</span>
+      </a>
+    </div>
+  </nav>
+
+  <!-- ══ FAB ════════════════════════════════════════════════════════════════ -->
+  <button class="fab" id="fab" onclick="showPage('add')" aria-label="新增記錄">＋</button>
+
+  <main id="main">
+
+    <!-- ════ DASHBOARD ══════════════════════════════════════════════════════ -->
+    <div id="page-dashboard" class="page active">
+      <div class="ph">
+        <h1 class="pt">儀表板</h1>
+        <div class="ms">
+          <button class="ms-btn" onclick="changeMonth(-1)" aria-label="上個月">◀</button>
+          <span class="ml" id="month-label"></span>
+          <button class="ms-btn" onclick="changeMonth(1)" aria-label="下個月">▶</button>
+        </div>
+      </div>
+
+      <div id="no-url-banner" class="banner" style="display:none">
+        ⚠️ 尚未設定 GAS 網址，請先前往
+        <a href="#" onclick="showPage('settings');return false" style="font-weight:700;color:inherit;text-decoration:underline">設定</a>
+        完成設定。
+      </div>
+
+      <div class="sum-grid">
+        <div class="sc income">
+          <div class="sc-label">本月收入</div>
+          <div class="sc-amount" id="sum-income">$0</div>
+        </div>
+        <div class="sc expense">
+          <div class="sc-label">本月支出</div>
+          <div class="sc-amount" id="sum-expense">$0</div>
+        </div>
+        <div class="sc balance">
+          <div class="sc-label">本月結餘</div>
+          <div class="sc-amount" id="sum-balance">$0</div>
+        </div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="cc">
+          <div class="ct">支出分類</div>
+          <canvas id="chart-pie"></canvas>
+        </div>
+        <div class="cc">
+          <div class="ct">近 6 個月收支</div>
+          <canvas id="chart-bar"></canvas>
+        </div>
+      </div>
+
+      <div class="rl">
+        <div class="rl-header">
+          <span>最近記錄</span>
+          <a href="#" onclick="showPage('history');return false">查看全部</a>
+        </div>
+        <div id="recent-list"></div>
+      </div>
+    </div>
+
+    <!-- ════ ADD RECORD ══════════════════════════════════════════════════════ -->
+    <div id="page-add" class="page">
+      <div class="ph">
+        <h1 class="pt">新增記錄</h1>
+      </div>
+      <div class="card">
+        <form class="form-grid" id="add-form" onsubmit="handleAdd(event)">
+
+          <!-- Type -->
+          <div class="form-row">
+            <div class="type-toggle">
+              <button type="button" class="type-btn ae" id="btn-expense" onclick="setType('expense')">
+                💸 支出
+              </button>
+              <button type="button" class="type-btn" id="btn-income" onclick="setType('income')">
+                💵 收入
+              </button>
+            </div>
+          </div>
+
+          <!-- Amount -->
+          <div class="form-row">
+            <label class="fl">金額</label>
+            <div class="amt-wrap">
+              <span class="amt-prefix">$</span>
+              <input
+                type="number" id="in-amt"
+                class="amt-input"
+                placeholder="0"
+                inputmode="decimal"
+                min="0.01" step="0.01" required
+                autocomplete="off"
+              >
+            </div>
+          </div>
+
+          <!-- Date -->
+          <div class="form-row">
+            <label class="fl" for="in-date">日期</label>
+            <input type="date" class="fi" id="in-date" required>
+          </div>
+
+          <!-- Category grid -->
+          <div class="form-row">
+            <label class="fl">類別</label>
+            <input type="hidden" id="in-cat">
+            <div class="cat-grid" id="cat-grid"></div>
+          </div>
+
+          <!-- Note -->
+          <div class="form-row">
+            <label class="fl" for="in-note">備註（選填）</label>
+            <input type="text" class="fi" id="in-note" placeholder="輸入備註…" autocomplete="off">
+          </div>
+
+          <!-- Submit -->
+          <div class="form-row" style="margin-bottom:0">
+            <button type="submit" class="btn btn-p btn-full" id="submit-btn">新增記錄</button>
+          </div>
+
+        </form>
+      </div>
+    </div>
+
+    <!-- ════ HISTORY ════════════════════════════════════════════════════════ -->
+    <div id="page-history" class="page">
+      <div class="ph">
+        <h1 class="pt">記錄列表</h1>
+      </div>
+
+      <!-- Type chips -->
+      <div class="filter-section">
+        <div class="filter-label">類型</div>
+        <div class="chips" id="type-chips">
+          <button class="chip active" data-type="" onclick="setTypeFilter('')">全部</button>
+          <button class="chip exp" data-type="expense" onclick="setTypeFilter('expense')">💸 支出</button>
+          <button class="chip inc" data-type="income"  onclick="setTypeFilter('income')">💵 收入</button>
+        </div>
+      </div>
+
+      <!-- Month + Category row -->
+      <div class="filter-row" style="margin-bottom:16px">
+        <input type="month" class="fi" id="f-month" onchange="renderHistory()" style="flex:1">
+        <select class="fs" id="f-cat" onchange="renderHistory()" style="flex:1">
+          <option value="">全部類別</option>
+        </select>
+      </div>
+
+      <div id="history-list"></div>
+    </div>
+
+    <!-- ════ SETTINGS ═══════════════════════════════════════════════════════ -->
+    <div id="page-settings" class="page">
+      <div class="ph">
+        <h1 class="pt">設定</h1>
+      </div>
+      <div class="card sf">
+        <div class="form-row">
+          <label class="fl" for="in-url">Google Apps Script 部署網址</label>
+          <input type="url" class="fi" id="in-url" placeholder="https://script.google.com/macros/s/…">
+          <p class="hint">前往 Google Apps Script 將 <code>gas/Code.gs</code> 部署為「網頁應用程式」（存取權選<strong>所有人</strong>），再把網址貼於此處。</p>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-p" onclick="saveSettings()">儲存設定</button>
+          <button class="btn btn-g" onclick="testConn()">測試連線</button>
+        </div>
+
+        <hr style="margin:22px 0;border:none;border-top:1px solid var(--border)">
+
+        <div>
+          <label class="fl">預設類別</label>
+          <div style="display:flex;gap:24px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:12px;font-weight:700;color:var(--income);margin-bottom:7px">收入</div>
+              <div id="cats-income" style="font-size:13px;color:var(--muted);line-height:1.9"></div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:700;color:var(--expense);margin-bottom:7px">支出</div>
+              <div id="cats-expense" style="font-size:13px;color:var(--muted);line-height:1.9"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div><!-- #app -->
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────────
+const CATS = {
+  expense: ['餐飲','交通','住房','娛樂','醫療','購物','教育','訂閱','其他支出'],
+  income:  ['薪資','獎金','投資','副業','其他收入']
+};
+const ICONS = {
+  '餐飲':'🍽️','交通':'🚇','住房':'🏠','娛樂':'🎮','醫療':'💊',
+  '購物':'🛍️','教育':'📚','訂閱':'📱','其他支出':'💸',
+  '薪資':'💼','獎金':'🎁','投資':'📈','副業':'💻','其他收入':'💵'
+};
+const PALETTE = ['#6366f1','#8b5cf6','#ec4899','#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#3b82f6','#06b6d4'];
+
+// ── State ──────────────────────────────────────────────────────────────────────
+let records   = [];
+let curType   = 'expense';
+let curYear, curMonth;
+let pieChart  = null, barChart = null;
+let gasUrl    = localStorage.getItem('gasUrl') || '';
+let filterType = '';
+
+// ── Init ───────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  const now = new Date();
+  curYear   = now.getFullYear();
+  curMonth  = now.getMonth() + 1;
+
+  document.getElementById('in-date').value = now.toISOString().split('T')[0];
+  document.getElementById('f-month').value = `${curYear}-${String(curMonth).padStart(2,'0')}`;
+  document.getElementById('in-url').value  = gasUrl;
+
+  refreshCatGrid();
+  refreshMonthLabel();
+  renderCatList();
+
+  if (gasUrl) loadRecords();
+  else document.getElementById('no-url-banner').style.display = 'flex';
+});
+
+// ── Navigation ─────────────────────────────────────────────────────────────────
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  document.querySelector(`[data-page="${name}"]`).classList.add('active');
+  // FAB: show on dashboard & history, hide on add & settings
+  document.getElementById('fab').style.display = (name === 'dashboard' || name === 'history') ? 'flex' : 'none';
+  if (name === 'dashboard') updateDashboard();
+  if (name === 'history')   renderHistory();
+}
+
+// ── API ────────────────────────────────────────────────────────────────────────
+async function api(params) {
+  if (!gasUrl) { toast('請先在設定頁面填入 GAS 網址', 'error'); return null; }
+  try {
+    const u = new URL(gasUrl);
+    Object.entries(params).forEach(([k,v]) => u.searchParams.set(k, v));
+    const res = await fetch(u.toString());
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch(e) {
+    toast('連線失敗：' + e.message, 'error');
+    return null;
+  }
+}
+
+async function loadRecords() {
+  const res = await api({ action: 'getAll' });
+  if (res?.success) {
+    records = res.data || [];
+    updateDashboard();
+  }
+}
+
+// ── Settings ───────────────────────────────────────────────────────────────────
+function saveSettings() {
+  gasUrl = document.getElementById('in-url').value.trim();
+  localStorage.setItem('gasUrl', gasUrl);
+  document.getElementById('no-url-banner').style.display = gasUrl ? 'none' : 'flex';
+  toast('設定已儲存', 'success');
+  if (gasUrl) loadRecords();
+}
+
+async function testConn() {
+  const url = document.getElementById('in-url').value.trim();
+  if (!url) { toast('請先輸入網址', 'error'); return; }
+  try {
+    const u = new URL(url);
+    u.searchParams.set('action', 'getAll');
+    const res  = await fetch(u.toString());
+    const data = await res.json();
+    if (data.success !== undefined)
+      toast(`連線成功！共 ${(data.data||[]).length} 筆記錄`, 'success');
+    else
+      toast('回應格式異常，請確認部署設定', 'error');
+  } catch(e) {
+    toast('連線失敗：' + e.message, 'error');
+  }
+}
+
+function renderCatList() {
+  document.getElementById('cats-income').innerHTML  = CATS.income.map(c  => `${ICONS[c]||'•'} ${c}`).join('<br>');
+  document.getElementById('cats-expense').innerHTML = CATS.expense.map(c => `${ICONS[c]||'•'} ${c}`).join('<br>');
+}
+
+// ── Add Record ─────────────────────────────────────────────────────────────────
+function setType(t) {
+  curType = t;
+  document.getElementById('btn-expense').className = 'type-btn' + (t === 'expense' ? ' ae' : '');
+  document.getElementById('btn-income').className  = 'type-btn' + (t === 'income'  ? ' ai' : '');
+  refreshCatGrid();
+}
+
+function refreshCatGrid() {
+  const grid = document.getElementById('cat-grid');
+  grid.innerHTML = CATS[curType].map(c => `
+    <button type="button" class="cat-btn" data-cat="${c}" onclick="selectCat('${c}')">
+      <span class="ci">${ICONS[c]||'💰'}</span>
+      <span class="cn">${c}</span>
+    </button>
+  `).join('');
+  // auto-select first
+  selectCat(CATS[curType][0]);
+}
+
+function selectCat(cat) {
+  document.getElementById('in-cat').value = cat;
+  const selClass = curType === 'expense' ? 'sel-exp' : 'sel-inc';
+  document.querySelectorAll('.cat-btn').forEach(b => {
+    b.classList.toggle(selClass, b.dataset.cat === cat);
+  });
+}
+
+async function handleAdd(e) {
+  e.preventDefault();
+  const cat = document.getElementById('in-cat').value;
+  if (!cat) { toast('請選擇類別', 'error'); return; }
+
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true; btn.textContent = '新增中…';
+
+  const res = await api({
+    action:      'add',
+    date:        document.getElementById('in-date').value,
+    type:        curType,
+    category:    cat,
+    amount:      document.getElementById('in-amt').value,
+    description: document.getElementById('in-note').value
+  });
+
+  btn.disabled = false; btn.textContent = '新增記錄';
+
+  if (res?.success) {
+    toast('記錄已新增！', 'success');
+    document.getElementById('in-amt').value  = '';
+    document.getElementById('in-note').value = '';
+    document.getElementById('in-date').value = new Date().toISOString().split('T')[0];
+    setType('expense');
+    await loadRecords();
+  }
+}
+
+// ── History ────────────────────────────────────────────────────────────────────
+function setTypeFilter(type) {
+  filterType = type;
+  // Update chips
+  document.querySelectorAll('#type-chips .chip').forEach(c => {
+    c.classList.toggle('active', c.dataset.type === type);
+  });
+  refreshCatFilter();
+  renderHistory();
+}
+
+function refreshCatFilter() {
+  const cats = filterType ? CATS[filterType] : [...CATS.income, ...CATS.expense];
+  document.getElementById('f-cat').innerHTML =
+    '<option value="">全部類別</option>' +
+    cats.map(c => `<option value="${c}">${ICONS[c]||''} ${c}</option>`).join('');
+}
+
+function renderHistory() {
+  const month = document.getElementById('f-month').value;
+  const cat   = document.getElementById('f-cat').value;
+
+  const filtered = records.filter(r => {
+    if (month      && !r.Date?.startsWith(month)) return false;
+    if (filterType && r.Type     !== filterType)  return false;
+    if (cat        && r.Category !== cat)         return false;
+    return true;
+  }).sort((a,b) => (b.Date||'').localeCompare(a.Date||''));
+
+  const el = document.getElementById('history-list');
+  if (!filtered.length) {
+    el.innerHTML = '<div class="empty"><div class="ei">📭</div><p>沒有符合條件的記錄</p></div>';
+    return;
+  }
+  el.innerHTML = '<div class="tl">' + filtered.map(r => txItem(r, true)).join('') + '</div>';
+}
+
+async function deleteRecord(id) {
+  if (!confirm('確定要刪除這筆記錄嗎？')) return;
+  records = records.filter(r => r.ID !== id);
+  renderHistory();
+  updateDashboard();
+  const res = await api({ action: 'delete', id });
+  if (!res?.success) {
+    toast('刪除失敗，正在重新載入…', 'error');
+    await loadRecords();
+  } else {
+    toast('已刪除', 'success');
+  }
+}
+
+// ── Dashboard ──────────────────────────────────────────────────────────────────
+function refreshMonthLabel() {
+  document.getElementById('month-label').textContent = `${curYear} 年 ${curMonth} 月`;
+}
+
+function changeMonth(d) {
+  curMonth += d;
+  if (curMonth > 12) { curMonth = 1;  curYear++; }
+  if (curMonth < 1)  { curMonth = 12; curYear--; }
+  refreshMonthLabel();
+  updateDashboard();
+}
+
+function monthRecords(y, m) {
+  const prefix = `${y}-${String(m).padStart(2,'0')}`;
+  return records.filter(r => r.Date?.startsWith(prefix));
+}
+
+function sum(arr, type) {
+  return arr.filter(r => r.Type === type).reduce((s,r) => s + Number(r.Amount||0), 0);
+}
+
+function fmt(n) { return n.toLocaleString('zh-TW', { minimumFractionDigits: 0 }); }
+
+function updateDashboard() {
+  const data    = monthRecords(curYear, curMonth);
+  const income  = sum(data, 'income');
+  const expense = sum(data, 'expense');
+  const balance = income - expense;
+
+  document.getElementById('sum-income').textContent  = `$${fmt(income)}`;
+  document.getElementById('sum-expense').textContent = `$${fmt(expense)}`;
+  document.getElementById('sum-balance').textContent = `${balance >= 0 ? '+' : ''}$${fmt(Math.abs(balance))}`;
+  document.getElementById('sum-balance').style.color = balance >= 0 ? 'var(--income)' : 'var(--expense)';
+
+  drawPie(data);
+  drawBar();
+  renderRecent();
+}
+
+function drawPie(data) {
+  const bycat = {};
+  data.filter(r => r.Type === 'expense').forEach(r => {
+    bycat[r.Category] = (bycat[r.Category]||0) + Number(r.Amount||0);
+  });
+  const labels = Object.keys(bycat);
+  const values = Object.values(bycat);
+
+  if (pieChart) { pieChart.destroy(); pieChart = null; }
+  const ctx = document.getElementById('chart-pie').getContext('2d');
+
+  if (!labels.length) {
+    ctx.clearRect(0,0,300,300);
+    ctx.fillStyle = '#94a3b8'; ctx.font = '13px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('本月無支出記錄', ctx.canvas.width/2, 110);
+    return;
+  }
+
+  pieChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{ data:values, backgroundColor:PALETTE.slice(0,labels.length), borderWidth:2, borderColor:'#fff', hoverOffset:4 }]
+    },
+    options: {
+      responsive:true, cutout:'60%',
+      plugins:{ legend:{ position:'bottom', labels:{ font:{size:11}, padding:10, boxWidth:12 } } }
+    }
+  });
+}
+
+function drawBar() {
+  const labels=[], incArr=[], expArr=[];
+  for (let i = 5; i >= 0; i--) {
+    let m = curMonth - i, y = curYear;
+    while (m < 1)  { m += 12; y--; }
+    while (m > 12) { m -= 12; y++; }
+    const d = monthRecords(y, m);
+    labels.push(`${m}月`);
+    incArr.push(sum(d,'income'));
+    expArr.push(sum(d,'expense'));
+  }
+
+  if (barChart) { barChart.destroy(); barChart = null; }
+  const ctx = document.getElementById('chart-bar').getContext('2d');
+  barChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label:'收入', data:incArr, backgroundColor:'#10b98133', borderColor:'#10b981', borderWidth:2, borderRadius:5 },
+        { label:'支出', data:expArr, backgroundColor:'#ef444433', borderColor:'#ef4444', borderWidth:2, borderRadius:5 }
+      ]
+    },
+    options: {
+      responsive:true,
+      plugins:{ legend:{ position:'bottom', labels:{ font:{size:11}, padding:12, boxWidth:12 } } },
+      scales:{
+        y:{ beginAtZero:true, grid:{ color:'#f1f5f9' }, ticks:{ font:{size:11} } },
+        x:{ grid:{ display:false },        ticks:{ font:{size:11} } }
+      }
+    }
+  });
+}
+
+function renderRecent() {
+  const recent = [...records].sort((a,b) => (b.Date||'').localeCompare(a.Date||'')).slice(0, 8);
+  const el = document.getElementById('recent-list');
+  if (!recent.length) {
+    el.innerHTML = `<div class="empty" style="padding:24px"><p>尚無記錄，<a href="#" onclick="showPage('add');return false" style="color:var(--primary);font-weight:700">新增第一筆</a></p></div>`;
+    return;
+  }
+  el.innerHTML = '<div class="tl" style="border:none;border-radius:0">' + recent.map(r => txItem(r, false)).join('') + '</div>';
+}
+
+// ── Shared transaction item ────────────────────────────────────────────────────
+function txItem(r, showDel) {
+  const sign = r.Type === 'income' ? '+' : '-';
+  const meta  = [r.Date, r.Description].filter(Boolean).join(' · ');
+  return `<div class="ti">
+    <span class="ticon">${ICONS[r.Category]||'💰'}</span>
+    <div class="tinfo">
+      <div class="tcat">${r.Category||''}</div>
+      <div class="tmeta">${meta}</div>
+    </div>
+    <span class="tamt ${r.Type}">${sign}$${fmt(Number(r.Amount||0))}</span>
+    ${showDel ? `<button class="btn-d" onclick="deleteRecord('${r.ID}')">刪除</button>` : ''}
+  </div>`;
+}
+
+// ── Toast ──────────────────────────────────────────────────────────────────────
+function toast(msg, type='success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+</script>
+</body>
+</html>
